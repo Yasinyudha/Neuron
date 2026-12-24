@@ -5,64 +5,103 @@
 #include "bambu.h"
 #include "math_processing.h"
 
+size_t trim_field_len(const char *s, size_t len)
+{
+    while (len > 0 && (s[len - 1] == '\r' || s[len - 1] == '\n'))
+    {
+        len--;
+    }
+    return len;
+    
+}
+
 void print_df_impl(BambuDataFrame *table, size_t count)
 {
-    size_t maximum_character_count = 0;
-    if (table->lines != NULL)
+    if (table == NULL || table->lines == NULL || count == 0)
     {
-        for (size_t i = 0; i < count; i++)
+        return;
+    }
+
+    // Count columns from the first non-null line
+    size_t num_cols = 1;
+    for (size_t j = 0; table->lines[0][j] != '\0'; j++)
+    {
+        if (table->lines[0][j] == ',')
         {
-            size_t character_count = 0;
-            for (size_t j = 0; table->lines[i][j] != '\0'; j++)
+            num_cols++;
+        }
+    }
+
+    size_t *col_widths = calloc(num_cols, sizeof(size_t));
+    if (col_widths == NULL)
+    {
+        return;
+    }
+
+    // Compute max width per column (including final column)
+    for (size_t i = 0; i < count; i++)
+    {
+        if (table->lines[i] == NULL) continue;
+
+        size_t start = 0;
+        size_t col = 0;
+        for (size_t j = 0;; j++)
+        {
+            char c = table->lines[i][j];
+            if (c == ',' || c == '\0')
             {
-                if (table->lines[i][j] == ',')
+                size_t len = trim_field_len(&table->lines[i][start], j - start);
+                if (col < num_cols && len > col_widths[col])
                 {
-                    if (character_count > maximum_character_count)
-                    {
-                        maximum_character_count = character_count;
-                    }
-                    character_count = 0;
+                    col_widths[col] = len;
+                }
+                col++;
+                if (c == '\0') break;
+                start = j + 1;
+            }
+        }
+    }
+
+    // Print rows left-aligned with a 2-space gutter
+    for (size_t i = 0; i < count; i++)
+    {
+        if (table->lines[i] == NULL) continue;
+
+        size_t start = 0;
+        size_t col = 0;
+        for (size_t j = 0;; j++)
+        {
+            char c = table->lines[i][j];
+            if (c == ',' || c == '\0')
+            {
+                size_t len = trim_field_len(&table->lines[i][start], j - start);
+                int width = (col < num_cols) ? (int)col_widths[col] : (int)len;
+
+                printf("%-*.*s", width, (int)len, &table->lines[i][start]);
+                if (c == ',')
+                {
+                    printf("   ");
+                    start = j + 1;
                 }
                 else
                 {
-                    character_count++;
-                    maximum_character_count = character_count;
+                    break;
                 }
+                col++;
             }
         }
-
-        for (size_t i = 0; i < count; i++)
-        {
-            size_t start = 0;
-            for (size_t j = 0;; j++)
-            {
-                char c = table->lines[i][j];
-                if (c == ',' || c == '\n' || c == '\r' || c == '\0')
-                {
-                    int len = (int)(j - start);
-                    printf("%*.*s", (int)maximum_character_count, len, &table->lines[i][start]);
-
-                    if (c == ',')
-                    {
-                        printf("  ");
-                        start = j + 1;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
-            }
-            printf("\n");
-        }
+        printf("\n");
     }
+
+    free(col_widths);
 }
 
-BambuDataFrame create_dataframe_impl(const size_t count, const size_t columns, char **rows)
+BambuDataFrame create_dataframe_impl(const size_t rows_count, const size_t columns_count, char **rows, char **columns)
 {
     BambuDataFrame table;
 
-    table.data = create_matrix(count, columns);
+    table.data = create_matrix(rows_count, columns_count);
+    table.columns = columns;
     table.lines = rows;
     table.print = print_df_impl;
 
@@ -76,20 +115,22 @@ BambuDataFrame open_csv_impl(const char *filename, const char delimiter, int is_
     if (file == NULL)
     {
         perror("Error when opening file");
-        return create_dataframe_impl(0, 0, NULL);
+        return create_dataframe_impl(0, 0, NULL, NULL);
     }
 
     size_t capacity = 16;
     char **lines = malloc(capacity * sizeof(char *));
+
     if (lines == NULL)
     {
         fclose(file);
-        return create_dataframe_impl(0, 0, NULL);
+        return create_dataframe_impl(0, 0, NULL, NULL);
     }
 
     char line[1024];
     size_t count = 0;
     int row = 0;
+
     while (fgets(line, sizeof(line), file) != NULL)
     {
         row++;
@@ -111,9 +152,8 @@ BambuDataFrame open_csv_impl(const char *filename, const char delimiter, int is_
                 free(lines);
                 fclose(file);
 
-                return create_dataframe_impl(0, 0, NULL);
+                return create_dataframe_impl(0, 0, NULL, NULL);
             }
-
             lines = temp;
         }
 
@@ -132,7 +172,7 @@ BambuDataFrame open_csv_impl(const char *filename, const char delimiter, int is_
     }
 
     fclose(file);
-    return create_dataframe_impl(count, columns, lines);
+    return create_dataframe_impl(count, columns, lines, NULL);
 }
 
 const BambuStatic Bambu =

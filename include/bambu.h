@@ -8,6 +8,7 @@ typedef struct BambuDataFrame BambuDataFrame;
 struct BambuDataFrame
 {
     char **lines;
+    char **columns;
     Matrix data;
 
     void (*print)(BambuDataFrame *table, size_t count);
@@ -15,7 +16,7 @@ struct BambuDataFrame
 
 typedef struct
 {
-    BambuDataFrame (*create_dataframe)(const size_t count, const size_t columns, char **rows);
+    BambuDataFrame (*create_dataframe)(const size_t rows_count, const size_t columns_count, char **rows, char **columns);
     BambuDataFrame (*open_csv)(const char *filename, const char delimiter, int is_skip_header);
 } BambuStatic;
 

@@ -11,7 +11,7 @@
 
 int main(void)
 {
-	BambuDataFrame table = Bambu.open_csv("test.csv", ',', 0);
+	BambuDataFrame table = Bambu.open_csv("house.csv", ',');
 	table.print(&table, 10);
 
 	return 0;
